@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Advanced Threat Risk Dashboard — Hybrid IDS</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Share+Tech+Mono&family=Exo+2:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+</head>
+<body>
+
+<!-- ── HEADER ─────────────────────────────────────────────── -->
+<div class="header">
+  <div class="header-left">
+    <div class="logo-icon">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M12 2L3 7v5c0 5.25 3.75 10.15 9 11.35C17.25 22.15 21 17.25 21 12V7L12 2z" stroke="#00aaff" stroke-width="1.5"/><circle cx="12" cy="12" r="3" stroke="#00e5ff" stroke-width="1.2"/><path d="M8 8l3 3M16 8l-3 3M8 16l3-3M16 16l-3-3" stroke="#00aaff" stroke-width="1" opacity="0.6"/></svg>
+    </div>
+    <div class="header-title-block">
+      <h1>Advanced Threat Risk Dashboard</h1>
+      <div class="subtitle">
+        DATASET: <span id="activeDataset">{{ dataset }}</span>
+        &nbsp;|&nbsp; Offline Analysis Mode
+        &nbsp;|&nbsp; <span id="liveTime"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="dataset-switcher">
+    <label>⬡ DATASET SWITCHER</label>
+    <select id="datasetSelect" onchange="switchDataset(this.value)">
+      {% for ds in datasets %}
+      <option value="{{ ds }}" {% if ds == dataset %}selected{% endif %}>{{ ds }}</option>
+      {% endfor %}
+    </select>
+  </div>
+</div>
+
+<!-- ── MAIN GRID ──────────────────────────────────────────── -->
+<div class="main-grid">
+
+  <!-- LEFT PANEL -->
+  <div class="left-panel">
+
+    <!-- Controls -->
+    <div class="panel">
+      <div class="panel-title">System Status &amp; Controls</div>
+      <div class="status-badge" id="statusBadge">⬤ SYSTEM OPERATIONAL</div>
+      <button class="control-btn" onclick="loadDataset()">Load Dataset</button>
+      <button class="control-btn" onclick="runPreprocessing()">Run Data Preprocessing</button>
+      <button class="control-btn" onclick="runFeatureSelection()">Feature Selection</button>
+      <button class="control-btn" id="runBtn" onclick="executeDetection()">Execute Hybrid Detection</button>
+    </div>
+
+    <!-- Risk Gauge -->
+    <div class="panel risk-overview">
+      <div class="section-label">▸ System Risk Score</div>
+      <div class="gauge-label">SYSTEM RISK SCORE</div>
+      <div class="gauge-wrap">
+        <canvas id="gaugeCanvas" width="190" height="110"></canvas>
+        <div class="gauge-val"><span id="riskScore">0</span><span class="slash">/100</span></div>
+        <div class="severity-label" id="riskLabel">—</div>
+      </div>
+    </div>
+
+    <!-- Donut -->
+    <div class="panel alert-section">
+      <div class="section-label">▸ Alert Distribution</div>
+      <div class="donut-row">
+        <div class="donut-wrap">
+          <canvas id="alertDonut"></canvas>
+        </div>
+        <div class="donut-legend">
+          <div class="legend-item"><div class="legend-dot" style="background:#ff3355"></div><span id="malPct">—</span>% Malicious</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#00aaff"></div><span id="benPct">—</span>% Benign</div>
+          <div class="legend-item"><div class="legend-dot" style="background:#ffa500"></div><span id="susPct">—</span>% Suspect</div>
+        </div>
+      </div>
+      <div class="alert-totals">
+        <div class="total-block">
+          <span class="total-count" id="totalAlerts">0</span>
+          <span class="total-label">Total Alerts</span>
+        </div>
+        <div class="total-block">
+          <span class="high-count" id="highRisk">0</span>
+          <span class="total-label" style="color:var(--high-risk)">High Risk</span>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /left-panel -->
+
+  <!-- CENTER PANEL -->
+  <div class="center-panel">
+
+    <!-- Model Performance -->
+    <div class="panel perf-panel">
+      <div class="panel-title">Threat Detection Details — Model Performance (Last Run)</div>
+      <div class="perf-grid">
+
+        <div class="model-stat">
+          <div class="model-stat-label">ML (RF / LR)</div>
+          <div class="model-stat-val" id="mlAcc">—</div>
+          <div class="model-stat-sub">Accuracy</div>
+          <canvas id="mlMiniChart" height="38"></canvas>
+        </div>
+
+        <div class="model-stat">
+          <div class="model-stat-label">DL (LSTM)</div>
+          <div class="model-stat-val green" id="dlAcc">—</div>
+          <div class="model-stat-sub">Accuracy</div>
+          <canvas id="dlMiniChart" height="38"></canvas>
+        </div>
+
+        <!-- Engine Flow -->
+        <div class="engine-flow">
+          <div class="flow-label">HYBRID DECISION ENGINE</div>
+          <div class="flow-row">
+            <div class="flow-box">ML<br><small>(RF/LR)</small></div>
+            <span class="flow-op">+</span>
+            <div class="flow-box">DL<br><small>(LSTM)</small></div>
+          </div>
+          <div class="flow-arrow-down">↓</div>
+          <div class="flow-box engine">Hybrid<br>Decision<br>Engine</div>
+          <div class="flow-arrow-down">↓</div>
+          <div class="flow-box result">Final<br>Risk<br>Score</div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Attack Table -->
+    <div class="panel table-panel">
+      <div class="table-header-row">
+        <div class="panel-title" style="margin:0">Latest Detected Attacks</div>
+        <button class="export-btn" onclick="exportCSV()">⬇ Export CSV</button>
+      </div>
+      <div class="table-scroll">
+        <table class="attack-table" id="attackTable">
+          <thead>
+            <tr>
+              <th>Timestamp</th>
+              <th>Source IP</th>
+              <th>Destination IP</th>
+              <th>Attack Type</th>
+              <th>Confidence</th>
+              <th>Risk Score</th>
+              <th>Explain</th>
+            </tr>
+          </thead>
+          <tbody id="attackTbody">
+            <tr><td colspan="7" class="empty-row">Run detection to see results…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div><!-- /center-panel -->
+
+  <!-- RIGHT PANEL -->
+  <div class="right-panel">
+
+    <!-- Attack Detail -->
+    <div class="panel detail-panel">
+      <div class="panel-title">Selected Attack Detail</div>
+      <div class="attack-id-badge" id="attackIdBadge">
+        <span id="attackIdText">Select a row to view details</span>
+        <span class="risk-pill" id="riskPill"></span>
+      </div>
+      <div class="attack-desc" id="attackDesc">
+        Click any row in the table or the ⓘ button to load the
+        SHAP local explanation for that prediction.
+      </div>
+      <div class="conf-row" id="confRow" style="display:none">
+        <div class="conf-box">
+          <div class="conf-val" id="mlConfVal">—</div>
+          <div class="conf-label">ML Conf.</div>
+        </div>
+        <div class="conf-box cyan">
+          <div class="conf-val cyan" id="dlConfVal">—</div>
+          <div class="conf-label">DL Conf.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SHAP -->
+    <div class="panel shap-panel">
+      <div class="panel-title">
+        SHAP Feature Importance
+        <span class="shap-subtitle">(Local Explanation)</span>
+      </div>
+      <div class="shap-legend">
+        <div class="shap-legend-item"><div class="shap-dot red"></div> Attack</div>
+        <div class="shap-legend-item"><div class="shap-dot blue"></div> Benign</div>
+      </div>
+      <div class="shap-placeholder" id="shapPlaceholder">Run detection and select an attack to see SHAP explanation.</div>
+      <canvas id="shapChart" style="display:none"></canvas>
+    </div>
+
+  </div><!-- /right-panel -->
+
+</div><!-- /main-grid -->
+
+<!-- ── FOOTER ─────────────────────────────────────────────── -->
+<div class="footer">
+  <span>Hybrid IDS v2.0 &nbsp;|&nbsp; <span class="accent" id="footerDataset">{{ dataset }}</span> &nbsp;|&nbsp; Offline Mode</span>
+</div>
+
+<!-- Toast notification -->
+<div id="toast" class="toast"></div>
+
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>
